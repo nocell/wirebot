@@ -9,14 +9,21 @@ const boldClose = "\u0000/B\u0000";
  * fences and inline code spans pass through untouched apart from the entity
  * escaping Slack requires everywhere.
  */
-export function markdownToMrkdwn(markdown: string): string {
+export function markdownToMrkdwn(
+  markdown: string,
+  allowedMentions: ReadonlySet<string> = noMentions,
+): string {
   const segments = splitByCodeFence(markdown.replaceAll("\u0000", ""));
   return segments
     .map((segment) =>
-      segment.kind === "fence" ? escapeSlackEntities(segment.text) : convertProse(segment.text),
+      segment.kind === "fence"
+        ? escapeSlackEntities(segment.text)
+        : convertProse(segment.text, allowedMentions),
     )
     .join("");
 }
+
+const noMentions: ReadonlySet<string> = new Set();
 
 interface Segment {
   readonly kind: "prose" | "fence";
@@ -45,7 +52,7 @@ function splitByCodeFence(text: string): readonly Segment[] {
   return segments;
 }
 
-function convertProse(text: string): string {
+function convertProse(text: string, allowedMentions: ReadonlySet<string>): string {
   // Slack has no table rendering: markdown tables become aligned monospace
   // blocks, and everything else flows through the inline conversions.
   const lines = text.split("\n");
@@ -53,7 +60,7 @@ function convertProse(text: string): string {
   let prose: string[] = [];
   const flushProse = (): void => {
     if (prose.length > 0) {
-      parts.push(convertRichProse(prose.join("\n")));
+      parts.push(convertRichProse(prose.join("\n"), allowedMentions));
       prose = [];
     }
   };
@@ -111,11 +118,13 @@ function renderTable(tableLines: readonly string[]): string {
   return `\`\`\`\n${escapeSlackEntities(body)}\n\`\`\``;
 }
 
-function convertRichProse(text: string): string {
+function convertRichProse(text: string, allowedMentions: ReadonlySet<string>): string {
   const spans = splitByInlineCode(text);
   return spans
     .map((span) =>
-      span.kind === "code" ? escapeSlackEntities(span.text) : convertPlainProse(span.text),
+      span.kind === "code"
+        ? escapeSlackEntities(span.text)
+        : convertPlainProse(span.text, allowedMentions),
     )
     .join("");
 }
@@ -135,8 +144,17 @@ function splitByInlineCode(
   return spans;
 }
 
-function convertPlainProse(text: string): string {
+function convertPlainProse(text: string, allowedMentions: ReadonlySet<string>): string {
   let result = escapeSlackEntities(text);
+  // Escaping keeps model text from pinging anyone. Mentions of members the
+  // operator allowlisted for this conversation are restored as real mentions;
+  // `<!channel>`-style broadcasts always stay escaped.
+  if (allowedMentions.size > 0) {
+    result = result.replaceAll(
+      /&lt;@([UWB][A-Z0-9]{2,})(?:\|[^&\n]*)?&gt;/gu,
+      (match, userId: string) => (allowedMentions.has(userId) ? `<@${userId}>` : match),
+    );
+  }
   // Markdown images and links become Slack links. The label drops `|`, which
   // Slack reserves as its own separator. Local filesystem targets cannot be
   // opened by the reader, so they render as inline code instead of a link.

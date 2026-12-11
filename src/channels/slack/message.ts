@@ -1,3 +1,4 @@
+import type { SlackAutoReplyChannel } from "../../config/env.js";
 import { formatBytes } from "../../shared/text.js";
 import { mrkdwnToPlainText } from "./format.js";
 
@@ -33,6 +34,10 @@ export interface SlackIncomingRoute {
   readonly conversationSuffix: string;
   /** Thread to reply into; undefined keeps DM replies unthreaded. */
   readonly replyThreadTs: string | undefined;
+  /** The sender wrote to the bot: a DM or a mention. Only addressed messages carry commands. */
+  readonly addressed: boolean;
+  /** Set for a new top-level message in an auto-reply channel, mentioned or not. */
+  readonly autoReply?: SlackAutoReplyChannel;
 }
 
 const handledSubtypes = new Set([undefined, "file_share", "thread_broadcast"]);
@@ -43,21 +48,65 @@ const handledSubtypes = new Set([undefined, "file_share", "thread_broadcast"]);
  * DMs are always handled. In channels and group DMs every message for the
  * bot needs an explicit mention — including follow-ups in a thread it
  * already answered in — so human discussion in the thread stays untouched.
+ * The one exception is a new top-level message in a configured auto-reply
+ * channel, which the bot answers in its thread without a mention.
  */
 export function routeSlackMessage(
   event: SlackMessageEvent,
   botUserId: string,
+  autoReplyChannels?: ReadonlyMap<string, SlackAutoReplyChannel>,
 ): SlackIncomingRoute | undefined {
   if (!handledSubtypes.has(event.subtype)) return undefined;
   if (event.bot_id !== undefined || event.user === undefined || event.user === botUserId) {
     return undefined;
   }
   if (event.channel_type === "im") {
-    return { conversationSuffix: "main", replyThreadTs: undefined };
+    return { conversationSuffix: "main", replyThreadTs: undefined, addressed: true };
   }
-  if (event.text?.includes(`<@${botUserId}>`) !== true) return undefined;
+  // A thread_broadcast is a thread reply too: its thread_ts names another message.
+  const topLevel = event.thread_ts === undefined || event.thread_ts === event.ts;
+  const autoReply = topLevel ? autoReplyChannels?.get(event.channel) : undefined;
+  const addressed = event.text?.includes(`<@${botUserId}>`) === true;
+  if (!addressed && autoReply === undefined) return undefined;
   const threadRoot = event.thread_ts ?? event.ts;
-  return { conversationSuffix: threadRoot, replyThreadTs: threadRoot };
+  return {
+    conversationSuffix: threadRoot,
+    replyThreadTs: threadRoot,
+    addressed,
+    ...(autoReply === undefined ? {} : { autoReply }),
+  };
+}
+
+/**
+ * Frame a new top-level message of an auto-reply channel for Codex: the
+ * operator's channel instructions, permission to stay silent when the author
+ * did not address the bot, and the exact tokens for allowlisted mentions.
+ */
+export function withAutoReplyInstructions(
+  text: string,
+  rule: SlackAutoReplyChannel,
+  addressed: boolean,
+  mentionLabels: readonly string[],
+): string {
+  const lines: string[] = [];
+  if (!addressed) {
+    lines.push(
+      "[Wirebot answers every new top-level message in this Slack channel in its thread, so the author did not mention you. If the message does not call for a reply under the channel instructions, finish with an empty answer; a reaction alone is fine.]",
+    );
+  }
+  if (rule.prompt !== undefined) {
+    lines.push(
+      "[Channel instructions from the bot's operator:]",
+      rule.prompt,
+      "[End of channel instructions]",
+    );
+  }
+  if (mentionLabels.length > 0) {
+    lines.push(
+      `[To mention a Slack member, write its token exactly as shown, in the last paragraph of your final answer; progress updates cannot mention anyone. Available: ${mentionLabels.join(", ")}]`,
+    );
+  }
+  return lines.length === 0 ? text : `${lines.join("\n")}\n\n${text}`;
 }
 
 /** Words that act as commands without a leading slash, in mentions and DMs alike. */

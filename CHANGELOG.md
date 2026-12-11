@@ -4,6 +4,16 @@ All notable changes to Wirebot are documented in this file.
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-11
+
+### Added
+
+- `SLACK_AUTO_REPLY_CHANNELS`: the Slack bot answers every new top-level message of the
+  configured channels in its thread without a mention. Each channel can add operator
+  instructions to those turns and allowlist members the bot may mention in its final answers
+  there; all other model text stays escaped. Unmentioned messages never run commands, and
+  Codex may leave a message unanswered when it does not call for a reply.
+
 ## [0.4.2] - 2026-11-18
 
 ### Changed
