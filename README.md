@@ -255,8 +255,8 @@ The Settings tab opens as a summary: usage limits, the Codex configuration pages
 
 Choices come from the running app-server and active configuration layers instead of a handwritten catalog. Codex itself is the validator: a save is a version-checked `config/batchWrite`, so all changes either pass Codex validation and land together or leave `config.toml` untouched. The app-server runs with `--strict-config`, so unknown configuration keys fail loudly.
 
-In **Settings → Model**, choose an available model (including GPT-6.2 Astra, GPT-6.2 Sol,
-GPT-6.1 Sol, and GPT-6 Luna). **Auto effort & speed** is on by default and reassesses
+In **Settings → Model**, choose an available model (including GPT-6.3 Astra, GPT-6.2 Astra,
+GPT-6.2 Sol, GPT-6.1 Sol, and GPT-6 Luna). **Auto effort & speed** is on by default and reassesses
 each message using the full current Codex conversation, including previous turns.
 Slack mentions also include the entire Slack thread, including intervening human messages.
 In DMs, `new` starts a fresh context; messages before it are not replayed.

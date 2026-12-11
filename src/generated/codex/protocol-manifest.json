@@ -1,5 +1,5 @@
 {
-  "codexVersion": "0.169.1",
+  "codexVersion": "0.177.1",
   "methods": {
     "clientRequests": [
       "account/gatewayOAuth/cancel",
@@ -60,6 +60,7 @@
       "model/list",
       "modelProvider/capabilities/read",
       "modelProvider/config/write",
+      "modelProvider/default/set",
       "modelProvider/list",
       "permissionProfile/list",
       "plugin/install",
@@ -205,6 +206,8 @@
       "thread/realtime/transcript/delta",
       "thread/realtime/transcript/done",
       "thread/reverted",
+      "thread/sample/textDelta",
+      "thread/search/partial",
       "thread/section/changed",
       "thread/settings/updated",
       "thread/started",

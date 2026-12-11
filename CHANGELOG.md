@@ -4,6 +4,15 @@ All notable changes to Wirebot are documented in this file.
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-12
+
+### Changed
+
+- Updated the bundled Codex CLI from 0.169.1 to 0.177.1 and regenerated the app-server
+  protocol bindings (adds `modelProvider/default/set` and the `thread/sample/textDelta` and
+  `thread/search/partial` notifications; the bridge stays compatible). Accounts that offer
+  GPT-6.3 Astra can select it in **Settings → Model**; Codex 0.169.1 does not list it.
+
 ## [0.4.3] - 2026-12-11
 
 ### Added
