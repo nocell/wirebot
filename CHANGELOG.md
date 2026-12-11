@@ -4,6 +4,25 @@ All notable changes to Wirebot are documented in this file.
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-12
+
+### Changed
+
+- Updated the bundled Codex CLI from 0.169.1 to 0.177.1 and regenerated the app-server
+  protocol bindings (adds `modelProvider/default/set` and the `thread/sample/textDelta` and
+  `thread/search/partial` notifications; the bridge stays compatible). Accounts that offer
+  GPT-6.3 Astra can select it in **Settings → Model**; Codex 0.169.1 does not list it.
+
+## [0.4.3] - 2026-12-11
+
+### Added
+
+- `SLACK_AUTO_REPLY_CHANNELS`: the Slack bot answers every new top-level message of the
+  configured channels in its thread without a mention. Each channel can add operator
+  instructions to those turns and allowlist members the bot may mention in its final answers
+  there; all other model text stays escaped. Unmentioned messages never run commands, and
+  Codex may leave a message unanswered when it does not call for a reply.
+
 ## [0.4.2] - 2026-11-18
 
 ### Changed

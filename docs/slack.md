@@ -170,6 +170,32 @@ variables set, Wirebot runs Slack-only with the same web app. Restart Wirebot an
 - **Sign-in**: if Codex is not signed in yet, `/wirebot login` in the bot DM
   returns the ChatGPT device-code link, exactly like `/login` on Telegram.
 
+## Answer every new message in a channel (optional)
+
+For a triage channel such as bug reports, the bot can answer each new
+top-level message in its thread without being mentioned. Set
+`SLACK_AUTO_REPLY_CHANNELS` to a JSON object keyed by channel ID (channel
+details → *About* → bottom of the panel), with optional instructions and
+members the bot may mention there:
+
+```bash
+SLACK_AUTO_REPLY_CHANNELS='{"C0123ABCDEF": {"prompt": "Investigate the reported bug, then ask @Tracker to file it.", "mentions": ["U0456GHIJKL"]}}'
+```
+
+- The bot must be a member of the channel (`/invite @Wirebot`).
+- Only new top-level messages from allowed members trigger it. Replies in the
+  thread, including replies to the bot, still need a mention, so the human
+  discussion that follows stays untouched. Messages from other bots are ignored.
+- `prompt` is added as operator instructions to each new message's turn. When
+  the author did not mention the bot, Codex may also decide the message needs
+  no reply and stay silent.
+- Model text is escaped, so Codex cannot ping anyone. Member IDs listed in
+  `mentions` are the exception: in that channel's final answers `<@ID>` becomes
+  a real mention, for example to hand the thread over to another Slack app.
+  `@channel`/`@here` stay escaped. Find a member or app ID in its profile →
+  ⋮ → *Copy member ID*.
+- Every new message starts a Codex turn on your plan, so choose quiet channels.
+
 ## Let Codex read Slack history (optional)
 
 By default Codex never sees a Slack token: Wirebot keeps `SLACK_BOT_TOKEN` and

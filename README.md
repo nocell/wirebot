@@ -135,6 +135,7 @@ and reverse-proxy that origin to the container's port 8787 (publish it in your c
 | `SLACK_APP_TOKEN`           | connector-dependent        | Slack Socket Mode token (`xapp-…`)       |
 | `SLACK_ALLOWED_USER_IDS`    | connector-dependent        | Member IDs, or `*` for workspace members |
 | `SLACK_ADMIN_USER_IDS`      | unset                      | Members allowed to run global commands   |
+| `SLACK_AUTO_REPLY_CHANNELS` | unset                      | Channels answered without a mention      |
 | `DISCORD_BOT_TOKEN`         | connector-dependent        | Discord application bot token            |
 | `DISCORD_ALLOWED_USER_IDS`  | connector-dependent        | Comma-separated Discord user snowflakes  |
 | `DISCORD_ADMIN_USER_IDS`    | unset                      | Users allowed to run global commands     |
@@ -196,6 +197,8 @@ Telegram's hosted Bot API only allows bots to download files up to 20 MB and upl
 
 Wirebot can additionally bridge Codex into Slack over [Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode) — no public URL required. Direct messages stream progress like the Telegram private chat; in channels the bot answers mentions in threads, with each thread acting as its own Codex conversation. Approvals arrive as buttons, files flow in both directions, and commands are available as `/wirebot <subcommand>` (Slack reserves bare `/new`-style messages for its own slash-command system). `@Wirebot new` in a thread, or `new` in the bot DM, restarts that conversation's Codex task. Channel threads retain their full Slack history as context; DMs start fresh after `new`. Scheduled runs created from Slack notify back into the originating channel or thread.
 
+`SLACK_AUTO_REPLY_CHANNELS` makes the bot answer every new top-level message of chosen channels in its thread without a mention, with optional per-channel instructions; see [docs/slack.md](docs/slack.md#answer-every-new-message-in-a-channel-optional).
+
 Set `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, and `SLACK_ALLOWED_USER_IDS` together to enable it. [docs/slack.md](docs/slack.md) walks through creating the Slack app from a pasteable manifest, collecting both tokens, and first steps. Admins can open native settings using `/wirebot config`, or the full web app using `/wirebot web`, in a bot DM. No Telegram account is needed.
 
 ## Discord connector
@@ -252,8 +255,8 @@ The Settings tab opens as a summary: usage limits, the Codex configuration pages
 
 Choices come from the running app-server and active configuration layers instead of a handwritten catalog. Codex itself is the validator: a save is a version-checked `config/batchWrite`, so all changes either pass Codex validation and land together or leave `config.toml` untouched. The app-server runs with `--strict-config`, so unknown configuration keys fail loudly.
 
-In **Settings → Model**, choose an available model (including GPT-6.2 Astra, GPT-6.2 Sol,
-GPT-6.1 Sol, and GPT-6 Luna). **Auto effort & speed** is on by default and reassesses
+In **Settings → Model**, choose an available model (including GPT-6.3 Astra, GPT-6.2 Astra,
+GPT-6.2 Sol, GPT-6.1 Sol, and GPT-6 Luna). **Auto effort & speed** is on by default and reassesses
 each message using the full current Codex conversation, including previous turns.
 Slack mentions also include the entire Slack thread, including intervening human messages.
 In DMs, `new` starts a fresh context; messages before it are not replayed.
