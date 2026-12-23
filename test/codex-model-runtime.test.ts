@@ -296,3 +296,33 @@ test("hot-reloaded model and speed reach new and existing turns with partial-ans
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("approvals stay in chat unless a reviewer is configured", async () => {
+  let config: Record<string, unknown> = {};
+  const runtime = new CodexRuntimeService({
+    rpc: {
+      onNotification: () => () => {},
+      onExit: () => () => {},
+      request: async ({ method }: { method: string }) =>
+        method === "config/read" ? { config, layers: [] } : { data: [] },
+    } as unknown as CodexAppServer,
+    codex: {} as CodexService,
+    configService: { invalidateCapabilities: () => {} },
+    workspace: tmpdir(),
+    logger: new Logger("error"),
+  });
+  const reviewers = [];
+  for (config of [
+    { sandbox_mode: "workspace-write", approvals_reviewer: null },
+    { sandbox_mode: null, approvals_reviewer: null },
+    { sandbox_mode: "workspace-write", approvals_reviewer: "auto_review" },
+    { sandbox_mode: "danger-full-access", approvals_reviewer: null },
+  ]) {
+    await runtime.start();
+    const { thread, turn } = runtime.settings();
+    expect(turn?.approvalsReviewer).toBe(thread?.approvalsReviewer);
+    reviewers.push(thread?.approvalsReviewer);
+  }
+  expect(reviewers).toEqual(["user", "user", "auto_review", null]);
+  await runtime.stop();
+});

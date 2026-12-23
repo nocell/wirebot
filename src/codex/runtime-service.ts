@@ -531,13 +531,17 @@ function bankedReset(credit: RateLimitResetCredit): CodexBankedReset {
 }
 
 function settingsFromConfig(config: Config): EffectiveCodexSettings {
+  // Left to itself, Codex reviews the approvals of a workspace-write session automatically.
+  // Wirebot asks its users in chat unless they chose a reviewer.
+  const approvalsReviewer =
+    config.approvals_reviewer ?? (config.sandbox_mode === "danger-full-access" ? null : "user");
   return {
     thread: {
       model: config.model,
       modelProvider: config.model_provider,
       serviceTier: config.service_tier,
       approvalPolicy: config.approval_policy,
-      approvalsReviewer: config.approvals_reviewer,
+      approvalsReviewer,
       sandbox: config.sandbox_mode,
       baseInstructions: config.instructions,
       developerInstructions: config.developer_instructions,
@@ -546,7 +550,7 @@ function settingsFromConfig(config: Config): EffectiveCodexSettings {
       model: config.model,
       serviceTier: config.service_tier,
       approvalPolicy: config.approval_policy,
-      approvalsReviewer: config.approvals_reviewer,
+      approvalsReviewer,
       effort: config.model_reasoning_effort,
       summary: config.model_reasoning_summary,
     },

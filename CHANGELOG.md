@@ -4,6 +4,50 @@ All notable changes to Wirebot are documented in this file.
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-24
+
+### Changed
+
+- Updated the bundled Codex CLI from 0.177.1 to 0.180.0 and regenerated the app-server
+  protocol bindings (adds `account/organizationMessages/dismiss`; the bridge stays compatible).
+  Codex now unloads multi-agent v2 sub-agents together with the conversation that started them,
+  cleans up processes left behind by local MCP servers, and retries remote MCP servers that
+  failed to start on a temporary HTTP error.
+- Approvals still come to the chat. Codex 0.180.0 reviews them automatically in the
+  `workspace-write` sandbox when no reviewer is set; Wirebot now asks for manual review there
+  unless you choose **Automatic reviewer** in the settings.
+
+## [0.4.5] - 2026-12-23
+
+### Fixed
+
+- Finished work no longer piles up in memory until the system kills Codex
+  (`Codex app-server exited (SIGKILL)`). Codex keeps conversations, cron runs and their
+  sub-agents loaded, each with its own MCP server processes, until Wirebot lets go of them, and
+  Wirebot never did. It now unloads a cron run within about three minutes of its end and a
+  conversation after 30 idle minutes; the next message resumes the conversation with its history.
+  A command still running in a conversation keeps it loaded for up to a day, while one left by a
+  cron run is stopped.
+
+## [0.4.4] - 2026-12-12
+
+### Changed
+
+- Updated the bundled Codex CLI from 0.169.1 to 0.177.1 and regenerated the app-server
+  protocol bindings (adds `modelProvider/default/set` and the `thread/sample/textDelta` and
+  `thread/search/partial` notifications; the bridge stays compatible). Accounts that offer
+  GPT-6.3 Astra can select it in **Settings → Model**; Codex 0.169.1 does not list it.
+
+## [0.4.3] - 2026-12-11
+
+### Added
+
+- `SLACK_AUTO_REPLY_CHANNELS`: the Slack bot answers every new top-level message of the
+  configured channels in its thread without a mention. Each channel can add operator
+  instructions to those turns and allowlist members the bot may mention in its final answers
+  there; all other model text stays escaped. Unmentioned messages never run commands, and
+  Codex may leave a message unanswered when it does not call for a reply.
+
 ## [0.4.2] - 2026-11-18
 
 ### Changed

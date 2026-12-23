@@ -2,7 +2,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { SocketModeClient } from "@slack/socket-mode";
 import { LogLevel, WebClient } from "@slack/web-api";
-import type { SlackConfig } from "../../config/env.js";
+import type { SlackAutoReplyChannel, SlackConfig } from "../../config/env.js";
 import {
   botCommands,
   conversationScopedCommands,
@@ -38,6 +38,7 @@ import {
   type SlackMessageEvent,
   type SlackThreadMessage,
   slackAttachmentKind,
+  withAutoReplyInstructions,
 } from "./message.js";
 import {
   parseSlackDeliveryTarget,
@@ -113,6 +114,7 @@ export class SlackChannel implements MessagingChannel {
   readonly #allowedUserIds: ReadonlySet<string>;
   readonly #allowAllWorkspaceMembers: boolean;
   readonly #adminUserIds: ReadonlySet<string> | undefined;
+  readonly #autoReplyChannels: ReadonlyMap<string, SlackAutoReplyChannel>;
   readonly #configUi: SlackConfigUi | undefined;
   readonly #membership = new Map<string, Readonly<{ allowed: boolean; checkedAt: number }>>();
   #botTeamId: string | undefined;
@@ -149,6 +151,7 @@ export class SlackChannel implements MessagingChannel {
     this.#allowedUserIds = config.allowedUserIds;
     this.#allowAllWorkspaceMembers = config.allowAllWorkspaceMembers;
     this.#adminUserIds = config.adminUserIds;
+    this.#autoReplyChannels = config.autoReplyChannels ?? new Map();
     this.#attachmentDirectory = attachmentDirectory;
     this.#logger = logger;
     this.#web = new WebClient(config.botToken, { logLevel: LogLevel.ERROR });
@@ -191,6 +194,9 @@ export class SlackChannel implements MessagingChannel {
       botUserId: auth.user_id,
       team: auth.team ?? "unknown",
       authorization: this.#allowAllWorkspaceMembers ? "workspace-members" : "allowlist",
+      ...(this.#autoReplyChannels.size === 0
+        ? {}
+        : { autoReplyChannels: [...this.#autoReplyChannels.keys()].join(",") }),
     });
   }
 
@@ -344,13 +350,17 @@ export class SlackChannel implements MessagingChannel {
     )
       return;
     if (this.wasRecentlyProcessed(`message:${event.channel}:${event.ts}`)) return;
-    const route = routeSlackMessage(event, botUserId);
+    const route = routeSlackMessage(event, botUserId, this.#autoReplyChannels);
     if (route === undefined) return;
     const normalized = normalizeSlackMessage(event, botUserId);
     const work = () => this.processMessageEvent(event, normalized);
     // Reserve arrival order before any history, membership, or attachment I/O.
     // Commands bypass the turn queue so stop/new remain immediately available.
-    if (normalized.files.length === 0 && parseSlackCommand(normalized.text) !== undefined) {
+    if (
+      route.addressed &&
+      normalized.files.length === 0 &&
+      parseSlackCommand(normalized.text) !== undefined
+    ) {
       await work();
       return;
     }
@@ -393,7 +403,7 @@ export class SlackChannel implements MessagingChannel {
     if (handler === undefined || botUserId === undefined) return;
     if (typeof event.channel !== "string" || typeof event.ts !== "string") return;
 
-    const route = routeSlackMessage(event, botUserId);
+    const route = routeSlackMessage(event, botUserId, this.#autoReplyChannels);
     const sender = event.user;
     if (route === undefined || sender === undefined) return;
     if (!(await this.isUserAllowed(sender))) {
@@ -440,7 +450,10 @@ export class SlackChannel implements MessagingChannel {
       }
       return;
     }
-    const contextualText = await this.withThreadContext(event, botUserId, text);
+    const contextualText =
+      route.autoReply === undefined
+        ? await this.withThreadContext(event, botUserId, text)
+        : await this.withAutoReplyContext(route.autoReply, route.addressed, text);
     const senderName = await this.displayName(sender);
     const responder = new SlackResponder(
       this.#api,
@@ -453,6 +466,8 @@ export class SlackChannel implements MessagingChannel {
         userName: senderName,
         conversation: `slack:${event.channel}:${route.conversationSuffix}`,
       }),
+      undefined,
+      this.#autoReplyChannels.get(event.channel)?.mentions,
     );
     const inbound: InboundMessage = {
       id: event.ts,
@@ -500,6 +515,23 @@ export class SlackChannel implements MessagingChannel {
       this.#logger.error("Slack message handler failed", error, { messageTs: inbound.id });
       await responder.sendText(`Bridge error: ${errorMessage(error)}`).catch(() => undefined);
     }
+  }
+
+  /**
+   * A new top-level message carries no thread history; it gets the channel's
+   * auto-reply instructions instead. Addressed commands stay bare so `new`
+   * and `/stop` still parse.
+   */
+  private async withAutoReplyContext(
+    rule: SlackAutoReplyChannel,
+    addressed: boolean,
+    text: string,
+  ): Promise<string> {
+    if (addressed && parseSlackCommand(text) !== undefined) return text;
+    const mentionLabels = await Promise.all(
+      [...rule.mentions].map(async (userId) => `<@${userId}> (${await this.displayName(userId)})`),
+    );
+    return withAutoReplyInstructions(text, rule, addressed, mentionLabels);
   }
 
   /**

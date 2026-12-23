@@ -157,7 +157,7 @@ async function generateProtocol(
   });
 }
 
-/** Asserts the experimental fields that rpc.ts hand-augments; the typecheck covers the rest. */
+/** Asserts the experimental API that rpc.ts hand-augments; the typecheck covers the rest. */
 async function validateExperimentalProtocol(
   codexBinary: string,
   projectRoot: string,
@@ -182,6 +182,10 @@ async function validateExperimentalProtocol(
     if (!threadStart.includes(field)) {
       throw new Error(`Codex no longer exposes thread/start.${field}`);
     }
+  }
+  const requests = await readFile(join(bindingsDirectory, methodFiles.clientRequests), "utf8");
+  if (!extractMethods(requests).includes("thread/backgroundTerminals/list")) {
+    throw new Error("Codex no longer exposes thread/backgroundTerminals/list");
   }
 }
 

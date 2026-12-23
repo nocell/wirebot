@@ -12,6 +12,7 @@ const envSchema = z.object({
   SLACK_APP_TOKEN: z.string().startsWith("xapp-").optional(),
   SLACK_ALLOWED_USER_IDS: z.string().min(1).optional(),
   SLACK_ADMIN_USER_IDS: z.string().min(1).optional(),
+  SLACK_AUTO_REPLY_CHANNELS: z.string().min(1).optional(),
   DISCORD_BOT_TOKEN: z.string().min(20).optional(),
   DISCORD_ALLOWED_USER_IDS: z.string().min(1).optional(),
   DISCORD_ADMIN_USER_IDS: z.string().min(1).optional(),
@@ -56,6 +57,7 @@ export const bridgeOnlyEnvironmentKeys: ReadonlySet<keyof z.infer<typeof envSche
   "SLACK_ADMIN_USER_IDS",
   "SLACK_ALLOWED_USER_IDS",
   "SLACK_APP_TOKEN",
+  "SLACK_AUTO_REPLY_CHANNELS",
   "SLACK_BOT_TOKEN",
   "TELEGRAM_ALLOWED_USER_IDS",
   "TELEGRAM_API_BASE",
@@ -77,6 +79,15 @@ export interface SlackConfig {
   readonly allowAllWorkspaceMembers: boolean;
   /** When set, instance-wide commands (config, login, restart…) are limited to these users. */
   readonly adminUserIds: ReadonlySet<string> | undefined;
+  /** Channel ID → rule for channels where every new top-level message is answered in its thread. */
+  readonly autoReplyChannels?: ReadonlyMap<string, SlackAutoReplyChannel>;
+}
+
+export interface SlackAutoReplyChannel {
+  /** Operator instructions added to each automatically answered message. */
+  readonly prompt: string | undefined;
+  /** Members the bot may mention in replies in this channel, as `<@ID>`. */
+  readonly mentions: ReadonlySet<string>;
 }
 
 export interface TelegramConfig {
@@ -203,6 +214,9 @@ function slackConfigFromParsed(parsed: z.infer<typeof envSchema>): SlackConfig |
     if (parsed.SLACK_ADMIN_USER_IDS !== undefined) {
       throw new Error("SLACK_ADMIN_USER_IDS requires the Slack connector to be configured");
     }
+    if (parsed.SLACK_AUTO_REPLY_CHANNELS !== undefined) {
+      throw new Error("SLACK_AUTO_REPLY_CHANNELS requires the Slack connector to be configured");
+    }
     return undefined;
   }
   if (fields.some((field) => field === undefined)) {
@@ -214,22 +228,72 @@ function slackConfigFromParsed(parsed: z.infer<typeof envSchema>): SlackConfig |
     parsed.SLACK_ADMIN_USER_IDS === undefined
       ? undefined
       : parseSlackUserIds(parsed.SLACK_ADMIN_USER_IDS);
-  if ((parsed.SLACK_ALLOWED_USER_IDS ?? "").trim() === "*") {
-    return {
-      botToken: parsed.SLACK_BOT_TOKEN ?? "",
-      appToken: parsed.SLACK_APP_TOKEN ?? "",
-      allowedUserIds: new Set(),
-      allowAllWorkspaceMembers: true,
-      adminUserIds,
-    };
-  }
-  return {
+  const autoReplyChannels =
+    parsed.SLACK_AUTO_REPLY_CHANNELS === undefined
+      ? undefined
+      : parseSlackAutoReplyChannels(parsed.SLACK_AUTO_REPLY_CHANNELS);
+  const shared = {
     botToken: parsed.SLACK_BOT_TOKEN ?? "",
     appToken: parsed.SLACK_APP_TOKEN ?? "",
+    adminUserIds,
+    ...(autoReplyChannels === undefined ? {} : { autoReplyChannels }),
+  };
+  if ((parsed.SLACK_ALLOWED_USER_IDS ?? "").trim() === "*") {
+    return { ...shared, allowedUserIds: new Set(), allowAllWorkspaceMembers: true };
+  }
+  return {
+    ...shared,
     allowedUserIds: parseSlackUserIds(parsed.SLACK_ALLOWED_USER_IDS ?? ""),
     allowAllWorkspaceMembers: false,
-    adminUserIds,
   };
+}
+
+const slackAutoReplyChannelsSchema = z.record(
+  z.string(),
+  z.strictObject({
+    prompt: z.string().trim().min(1).optional(),
+    mentions: z
+      .array(
+        z
+          .string()
+          .regex(/^[UWB][A-Z0-9]{2,}$/u, "Slack member IDs to mention look like U0123ABCDEF"),
+      )
+      .default([]),
+  }),
+);
+
+/**
+ * `SLACK_AUTO_REPLY_CHANNELS` is a JSON object keyed by channel ID, for example
+ * `{"C0123ABCDEF": {"prompt": "Triage the report", "mentions": ["U0456GHIJKL"]}}`.
+ */
+function parseSlackAutoReplyChannels(raw: string): ReadonlyMap<string, SlackAutoReplyChannel> {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch (error) {
+    throw new Error(
+      `SLACK_AUTO_REPLY_CHANNELS must be a JSON object keyed by channel ID: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+  const parsed = slackAutoReplyChannelsSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new Error(`SLACK_AUTO_REPLY_CHANNELS is invalid: ${z.prettifyError(parsed.error)}`);
+  }
+  for (const channel of Object.keys(parsed.data)) {
+    if (!/^[CG][A-Z0-9]{2,}$/u.test(channel)) {
+      throw new Error(
+        `SLACK_AUTO_REPLY_CHANNELS is keyed by channel ID, not ${JSON.stringify(channel)}: Slack channel IDs look like C0123ABCDEF (channel details → About)`,
+      );
+    }
+  }
+  return new Map(
+    Object.entries(parsed.data).map(([channel, rule]) => [
+      channel,
+      { prompt: rule.prompt, mentions: new Set(rule.mentions) },
+    ]),
+  );
 }
 
 function parseSlackUserIds(raw: string): ReadonlySet<string> {

@@ -212,6 +212,7 @@ export class SlackResponder implements MessageResponder {
   readonly #requestChoice: SlackChoiceRequester;
   readonly #logger: Logger;
   readonly #fallbackWebhookUrl: string | undefined;
+  readonly #allowedMentions: ReadonlySet<string> | undefined;
 
   public constructor(
     api: SlackMessagingApi,
@@ -221,6 +222,7 @@ export class SlackResponder implements MessageResponder {
     requestChoice: SlackChoiceRequester,
     logger: Logger,
     fallbackWebhookUrl?: string,
+    allowedMentions?: ReadonlySet<string>,
   ) {
     this.#api = api;
     this.#channel = channel;
@@ -229,15 +231,22 @@ export class SlackResponder implements MessageResponder {
     this.#requestChoice = requestChoice;
     this.#logger = logger;
     this.#fallbackWebhookUrl = fallbackWebhookUrl;
+    this.#allowedMentions = allowedMentions;
   }
 
   public createStream(): OutboundStream {
-    return new SlackReplyStream(this.#api, this.#channel, this.#threadTs, this.#logger);
+    return new SlackReplyStream(
+      this.#api,
+      this.#channel,
+      this.#threadTs,
+      this.#logger,
+      this.#allowedMentions,
+    );
   }
 
   public async sendText(text: string, options?: SendOptions): Promise<void> {
     this.#logger.info("Slack reply", { chars: text.length });
-    const chunks = splitMessageText(markdownToMrkdwn(text), slackTextLimit);
+    const chunks = splitMessageText(markdownToMrkdwn(text, this.#allowedMentions), slackTextLimit);
     let posted = 0;
     try {
       for (const chunk of chunks) {
@@ -302,17 +311,20 @@ export class SlackReplyStream extends DraftReplyStream {
   readonly #api: SlackMessagingApi;
   readonly #channel: string;
   readonly #threadTs: string | undefined;
+  readonly #allowedMentions: ReadonlySet<string> | undefined;
 
   public constructor(
     api: SlackMessagingApi,
     channel: string,
     threadTs: string | undefined,
     logger: Logger,
+    allowedMentions?: ReadonlySet<string>,
   ) {
     super(logger, "Slack", slackTextLimit);
     this.#api = api;
     this.#channel = channel;
     this.#threadTs = threadTs;
+    this.#allowedMentions = allowedMentions;
   }
 
   protected async postInitial(content: string): Promise<string> {
@@ -345,8 +357,10 @@ export class SlackReplyStream extends DraftReplyStream {
     return escapeSlackEntities(block);
   }
 
+  // Only the final answer may mention allowlisted members: a progress preview
+  // would ping them with half-written text.
   protected renderFinal(text: string): string {
-    return markdownToMrkdwn(text);
+    return markdownToMrkdwn(text, this.#allowedMentions);
   }
 
   protected override async finishExtras(attachments: readonly OutboundAttachment[]): Promise<void> {

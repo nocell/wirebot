@@ -25,16 +25,18 @@ import type { LoginAccountResponse } from "../generated/codex/v2/LoginAccountRes
 import type { McpServerElicitationRequestResponse } from "../generated/codex/v2/McpServerElicitationRequestResponse.js";
 import type { PermissionsRequestApprovalResponse } from "../generated/codex/v2/PermissionsRequestApprovalResponse.js";
 import type { ThreadCompactStartResponse } from "../generated/codex/v2/ThreadCompactStartResponse.js";
+import type { ThreadResumeParams } from "../generated/codex/v2/ThreadResumeParams.js";
 import type { ThreadResumeResponse } from "../generated/codex/v2/ThreadResumeResponse.js";
 import type { ThreadStartParams } from "../generated/codex/v2/ThreadStartParams.js";
 import type { ThreadStartResponse } from "../generated/codex/v2/ThreadStartResponse.js";
+import type { ThreadUnsubscribeResponse } from "../generated/codex/v2/ThreadUnsubscribeResponse.js";
 import type { ToolRequestUserInputAnswer } from "../generated/codex/v2/ToolRequestUserInputAnswer.js";
 import type { ToolRequestUserInputResponse } from "../generated/codex/v2/ToolRequestUserInputResponse.js";
 import type { TurnStartParams } from "../generated/codex/v2/TurnStartParams.js";
 import type { TurnStartResponse } from "../generated/codex/v2/TurnStartResponse.js";
 import type { TurnSteerResponse } from "../generated/codex/v2/TurnSteerResponse.js";
 import type { UserInput } from "../generated/codex/v2/UserInput.js";
-import { type Deferred, deferred, KeyedSerialQueue, withAbort } from "../shared/async.js";
+import { type Deferred, deferred, delay, KeyedSerialQueue, withAbort } from "../shared/async.js";
 import { BridgeError, errorMessage } from "../shared/errors.js";
 import type { Logger } from "../shared/logger.js";
 import type { VoiceTranscriber } from "../transcription/service.js";
@@ -42,6 +44,7 @@ import type { AutoRoutingRequest, AutoTurnSettings } from "./auto-mode.js";
 import {
   type ApplicationContext,
   type CodexAppServer,
+  isCodexThreadClosing,
   isCodexTransportUnavailable,
 } from "./rpc.js";
 import {
@@ -183,7 +186,10 @@ export interface CodexServiceProviders {
 
 export class CodexService {
   static readonly #backgroundQuietPeriodMs = 30_000;
+  static readonly #threadClosingTimeoutMs = 60_000;
   readonly #queue = new KeyedSerialQueue();
+  /** Keeps resuming and releasing the same thread in order. */
+  readonly #threadQueue = new KeyedSerialQueue();
   readonly #sessions = new Map<string, ThreadSession>();
   readonly #threadModels = new Map<string, string>();
   readonly #conversationSessions = new Map<string, ThreadSession>();
@@ -556,6 +562,7 @@ export class CodexService {
 
   public async runScheduledTurn(request: ScheduledTurnRequest): Promise<CodexTurnResult> {
     await this.enterJob();
+    let freshThreadId: string | undefined;
     try {
       const [settings, skillInputs] = await Promise.all([
         this.#effectiveSettings(),
@@ -582,6 +589,7 @@ export class CodexService {
               request.conversationKey,
               request.connector,
             );
+      if (request.thread.mode === "new") freshThreadId = threadId;
       const session = this.requireSession(threadId);
       this.#conversationSessions.set(request.conversationKey, session);
       session.adoptPresenter(
@@ -623,6 +631,8 @@ export class CodexService {
         dispose: finalized.dispose,
       };
     } finally {
+      // The run is over. Continuing it from its notification resumes the thread.
+      if (freshThreadId !== undefined) this.forgetThread(freshThreadId);
       this.leaveJob();
     }
   }
@@ -937,7 +947,7 @@ export class CodexService {
         try {
           return await this.resumeThreadStrict(stored, settings, conversationKey, connector);
         } catch (error) {
-          if (isCodexTransportUnavailable(error)) throw error;
+          if (isCodexTransportUnavailable(error) || isCodexThreadClosing(error)) throw error;
           this.#logger.warn("Stored Codex thread could not be resumed; starting a new thread", {
             conversationKey,
             error: errorMessage(error),
@@ -988,14 +998,61 @@ export class CodexService {
     conversationKey: string,
     connector: string,
   ): Promise<string> {
-    if (this.#sessions.has(threadId)) return threadId;
-    const resumed = await this.#rpc.request<ThreadResumeResponse>({
-      method: "thread/resume",
-      params: { ...settings, threadId, cwd: this.#workspace },
+    if (this.touchSession(threadId)) return threadId;
+    return await this.#threadQueue.run(threadId, async () => {
+      if (this.touchSession(threadId)) return threadId;
+      const resumed = await this.requestResume({ ...settings, threadId, cwd: this.#workspace });
+      this.openSession(resumed.thread.id, conversationKey, connector);
+      if (resumed.model !== undefined) this.#threadModels.set(resumed.thread.id, resumed.model);
+      return resumed.thread.id;
     });
-    this.openSession(resumed.thread.id, conversationKey, connector);
-    if (resumed.model !== undefined) this.#threadModels.set(resumed.thread.id, resumed.model);
-    return resumed.thread.id;
+  }
+
+  /** A thread that is being unloaded can only be resumed once its MCP servers have stopped. */
+  private async requestResume(params: ThreadResumeParams): Promise<ThreadResumeResponse> {
+    const deadline = Date.now() + CodexService.#threadClosingTimeoutMs;
+    while (true) {
+      try {
+        return await this.#rpc.request<ThreadResumeResponse>({ method: "thread/resume", params });
+      } catch (error) {
+        if (!isCodexThreadClosing(error) || Date.now() >= deadline) throw error;
+      }
+      await delay(250);
+    }
+  }
+
+  /** Milliseconds since Wirebot last used the thread; infinite when it has no use for it. */
+  public threadIdleMs(threadId: string): number {
+    return this.#sessions.get(threadId)?.idleMs ?? Number.POSITIVE_INFINITY;
+  }
+
+  /**
+   * Give a thread up unless it was used within `minimumIdleMs`. Codex unloads it a minute after it
+   * goes idle, and the conversation's next message resumes it.
+   */
+  public async releaseThread(threadId: string, minimumIdleMs: number): Promise<void> {
+    await this.#threadQueue.run(threadId, async () => {
+      if (this.threadIdleMs(threadId) < minimumIdleMs) return;
+      this.forgetThread(threadId);
+      await this.#rpc.request<ThreadUnsubscribeResponse>({
+        method: "thread/unsubscribe",
+        params: { threadId },
+      });
+    });
+  }
+
+  private forgetThread(threadId: string): void {
+    this.#sessions.delete(threadId);
+    this.#threadModels.delete(threadId);
+    for (const [conversationKey, session] of this.#conversationSessions) {
+      if (session.threadId === threadId) this.#conversationSessions.delete(conversationKey);
+    }
+  }
+
+  private touchSession(threadId: string): boolean {
+    const session = this.#sessions.get(threadId);
+    session?.touch();
+    return session !== undefined;
   }
 
   private openSession(threadId: string, conversationKey: string, connector: string): void {

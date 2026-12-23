@@ -134,6 +134,7 @@ export class ThreadSession {
   #defaultResponder: MessageResponder | undefined;
   #defaultInvocation: CodexInvocationContext = {};
   #stopRequested = false;
+  #lastUsedAt = Date.now();
 
   public constructor(
     threadId: string,
@@ -149,6 +150,15 @@ export class ThreadSession {
 
   public get busy(): boolean {
     return this.#views.size > 0 || this.#parkedStarts.length > 0;
+  }
+
+  /** Milliseconds since the thread last ran a turn or was picked to run one. */
+  public get idleMs(): number {
+    return this.busy ? 0 : Date.now() - this.#lastUsedAt;
+  }
+
+  public touch(): void {
+    this.#lastUsedAt = Date.now();
   }
 
   /** Latest chat presenter; server-initiated turns are rendered through it. */
@@ -359,6 +369,7 @@ export class ThreadSession {
     const view = this.#views.get(turn.id);
     if (view === undefined) return;
     this.#views.delete(turn.id);
+    this.touch();
     void this.finalize(view, turn);
   }
 

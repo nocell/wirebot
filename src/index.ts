@@ -8,6 +8,7 @@ import { slackCodexContext } from "./channels/slack/codex-context.js";
 import { TelegramChannel } from "./channels/telegram/channel.js";
 import { AutoModeRouter } from "./codex/auto-mode.js";
 import { CodexConfigService } from "./codex/config-service.js";
+import { IdleThreadSweeper } from "./codex/idle-threads.js";
 import { resolveSelectedModel } from "./codex/model-settings.js";
 import { CodexAppServer } from "./codex/rpc.js";
 import { CodexRuntimeService } from "./codex/runtime-service.js";
@@ -195,6 +196,13 @@ export async function runWirebot(): Promise<void> {
     liveRuntime = runtime;
     resources.push(runtime);
     await runtime.start();
+    const idleThreads = new IdleThreadSweeper(
+      rpc,
+      codex,
+      logger.child({ component: "idle-threads" }),
+    );
+    resources.push(idleThreads);
+    idleThreads.start();
 
     const authChannels = new Map<string, MessagingChannel>();
     const browserAuth = new BrowserAuth(
