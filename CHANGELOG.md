@@ -4,6 +4,19 @@ All notable changes to Wirebot are documented in this file.
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-24
+
+### Changed
+
+- Updated the bundled Codex CLI from 0.177.1 to 0.180.0 and regenerated the app-server
+  protocol bindings (adds `account/organizationMessages/dismiss`; the bridge stays compatible).
+  Codex now unloads multi-agent v2 sub-agents together with the conversation that started them,
+  cleans up processes left behind by local MCP servers, and retries remote MCP servers that
+  failed to start on a temporary HTTP error.
+- Approvals still come to the chat. Codex 0.180.0 reviews them automatically in the
+  `workspace-write` sandbox when no reviewer is set; Wirebot now asks for manual review there
+  unless you choose **Automatic reviewer** in the settings.
+
 ## [0.4.5] - 2026-12-23
 
 ### Fixed

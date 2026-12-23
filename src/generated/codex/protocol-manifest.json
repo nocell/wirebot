@@ -1,5 +1,5 @@
 {
-  "codexVersion": "0.177.1",
+  "codexVersion": "0.180.0",
   "methods": {
     "clientRequests": [
       "account/gatewayOAuth/cancel",
@@ -8,6 +8,7 @@
       "account/login/cancel",
       "account/login/start",
       "account/logout",
+      "account/organizationMessages/dismiss",
       "account/rateLimitResetCredit/consume",
       "account/rateLimits/read",
       "account/read",
