@@ -4,6 +4,18 @@ All notable changes to Wirebot are documented in this file.
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-23
+
+### Fixed
+
+- Finished work no longer piles up in memory until the system kills Codex
+  (`Codex app-server exited (SIGKILL)`). Codex keeps conversations, cron runs and their
+  sub-agents loaded, each with its own MCP server processes, until Wirebot lets go of them, and
+  Wirebot never did. It now unloads a cron run within about three minutes of its end and a
+  conversation after 30 idle minutes; the next message resumes the conversation with its history.
+  A command still running in a conversation keeps it loaded for up to a day, while one left by a
+  cron run is stopped.
+
 ## [0.4.4] - 2026-12-12
 
 ### Changed

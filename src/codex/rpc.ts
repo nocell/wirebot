@@ -26,6 +26,14 @@ export function isCodexTransportUnavailable(error: unknown): boolean {
   );
 }
 
+/**
+ * Whether Codex refused to resume a thread because it is still unloading it. The refusal has no
+ * code of its own: "thread <id> is closing; retry thread/resume after the thread is closed".
+ */
+export function isCodexThreadClosing(error: unknown): boolean {
+  return error instanceof CodexRpcError && error.message.includes("is closing; retry");
+}
+
 type StableClientRequestInput = ClientRequest extends infer Request
   ? Request extends { id: RequestId }
     ? Omit<Request, "id">
@@ -58,10 +66,16 @@ interface ThreadStartWithDynamicTools {
   };
 }
 
+interface ThreadBackgroundTerminalsList {
+  readonly method: "thread/backgroundTerminals/list";
+  readonly params: { readonly threadId: string };
+}
+
 type ClientRequestInput =
   | StableClientRequestInput
   | TurnStartWithAdditionalContext
-  | ThreadStartWithDynamicTools;
+  | ThreadStartWithDynamicTools
+  | ThreadBackgroundTerminalsList;
 
 const wireMessageSchema = z
   .object({

@@ -166,6 +166,8 @@ Voice messages use that same ChatGPT subscription. Wirebot briefly shows a **Tra
 
 A message you send while Codex is working on your own turn joins that turn straight away, and Wirebot marks it with 👀. Codex cancels the response it was writing and carries on with your follow-up, and you get one reply covering both. Everything else waits in the queue and starts its own turn: messages from someone else in a group, replies to a scheduled run, messages sent after `/stop`, and anything behind a message that is already queued.
 
+After 30 minutes without activity, Wirebot unloads a conversation and stops its MCP servers to free memory. Your next message picks it up with its full history; it takes a little longer while the servers start, and Codex asks again for approvals you had given for the session. A command that is still running keeps the conversation loaded for up to a day.
+
 ## Telegram commands
 
 | Command      | Effect                                                                                           |
@@ -226,7 +228,7 @@ Notifications deliberately do not change the active task. Your next ordinary mes
 
 Scheduling and delivery state use opaque provider references rather than provider-specific message or chat fields. Telegram, Slack, and Discord each define their own destination and message identifier formats without changing the scheduler.
 
-Wirebot retains the latest 100 run and notification records for each schedule so local state stays bounded. Since there is no systemd in the container, processes the agent starts do not survive restarts — scheduled runs are the supported way to re-establish or monitor long-lived work.
+Wirebot retains the latest 100 run and notification records for each schedule so local state stays bounded. Since there is no systemd in the container, processes the agent starts do not survive restarts, and a command that a cron run leaves behind is stopped a few minutes after the run — scheduled runs are the supported way to re-establish or monitor long-lived work.
 
 The service must be running when work becomes due; this is not a cloud scheduler and it does not wake a powered-off machine.
 
